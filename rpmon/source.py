@@ -37,9 +37,12 @@ def parse_source(spec: str, realtime: bool = False) -> Source:
 
     scheme, sep, _ = spec.partition("://")
     if sep and scheme.lower() != "file":
-        tcp = ("-rtsp_transport", "tcp") if scheme.lower() in ("rtsp", "rtsps") else ()
+        rtsp: tuple[str, ...] = ()
+        if scheme.lower() in ("rtsp", "rtsps"):
+            # Ask the camera for the audio track only, not the video.
+            rtsp = ("-rtsp_transport", "tcp", "-allowed_media_types", "audio")
         display = redact("".join(spec.split()))  # spaces would end the URL
-        return Source((*tcp, "-i", spec), live=True, display=display)
+        return Source((*rtsp, "-i", spec), live=True, display=display)
 
     args = ("-re", "-i", spec) if realtime else ("-i", spec)
     return Source(args, live=False, display=spec)

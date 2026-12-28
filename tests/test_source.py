@@ -19,10 +19,12 @@ def test_alsa_device_keeps_colons_and_commas():
     assert s.live
 
 
-def test_rtsp_uses_tcp_and_redacts_display():
+def test_rtsp_uses_tcp_audio_only_and_redacts_display():
     url = "rtsp://admin:s3cret@192.168.1.50:554/h264Preview_01_sub"
     s = parse_source(url)
-    assert s.input_args == ("-rtsp_transport", "tcp", "-i", url)
+    assert s.input_args == (
+        "-rtsp_transport", "tcp", "-allowed_media_types", "audio", "-i", url
+    )
     assert s.live
     assert "s3cret" not in s.display
     assert s.display == "rtsp://***@192.168.1.50:554/h264Preview_01_sub"
