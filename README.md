@@ -91,13 +91,26 @@ scripts/fetch_model.sh
 .venv/bin/pytest
 ```
 
-## Raspberry Pi 4
+## Release
 
-Needs a 64-bit OS. Build on the Pi with `docker compose build`, or
-cross-build on a machine with `qemu-user-static`:
+Pushing any git tag runs the tests on x86 and arm64, then publishes an image for
+both to GitHub's registry, named after the tag:
 
 ```sh
-podman build --platform linux/amd64,linux/arm64 --manifest rpmon:latest .
+git tag v0.1.0 && git push origin v0.1.0   # ghcr.io/suddengunter/rpmon:v0.1.0 and :latest
 ```
 
-For a wired mic, see the comments in [compose.yaml](compose.yaml).
+## Raspberry Pi 4
+
+Needs a 64-bit OS. The image is private like the repo, so log in once with a
+GitHub token that has the `read:packages` scope:
+
+```sh
+docker login ghcr.io -u YOUR_GITHUB_USER
+docker run -d --name rpmon --restart unless-stopped --network host --env-file .env \
+  ghcr.io/suddengunter/rpmon:latest
+```
+
+For a wired mic, add `--device /dev/snd --group-add audio`.
+
+To build it yourself, run `docker compose build` on the Pi.
