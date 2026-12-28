@@ -26,7 +26,7 @@ def send_test_notification(cfg: config_mod.Config) -> int:
         log.error("RPMON_APPRISE_URL is not set")
         return 2
     try:
-        AppriseNotifier(cfg.apprise_url, cfg.apprise_password).send(
+        AppriseNotifier(cfg.apprise_url, cfg.apprise_password, cfg.puppy_name).send(
             "rpmon test", "Notifications work."
         )
     except (OSError, http.client.HTTPException) as e:
@@ -74,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     notifiers: list[Notifier] = [ConsoleNotifier()]
     # Not for recordings: nobody should go check the puppy because of those.
     if cfg.apprise_url and source.live:
-        notifiers.append(AppriseNotifier(cfg.apprise_url, cfg.apprise_password))
+        notifiers.append(AppriseNotifier(cfg.apprise_url, cfg.apprise_password, cfg.puppy_name))
         log.info("sending notifications to %s", cfg.apprise_url)
 
     stop = threading.Event()

@@ -40,6 +40,8 @@ class Config:
     # For file sources: play at real-time speed (ffmpeg -re).
     realtime: bool = False
     threads: int | None = None
+    # Used in phone notifications.
+    puppy_name: str = "The puppy"
     # Apprise API endpoint for phone notifications; empty means log only.
     apprise_url: str = ""
     apprise_password: str = field(default="", repr=False)
@@ -102,6 +104,7 @@ def load(env: Mapping[str, str] | None = None) -> Config:
         hop_seconds=get("HOP_SECONDS", float, defaults.hop_seconds),
         realtime=get("REALTIME", _bool, defaults.realtime),
         threads=get("THREADS", int, defaults.threads),
+        puppy_name=get("PUPPY_NAME", str.strip, defaults.puppy_name),
         apprise_url=get("APPRISE_URL", str.strip, defaults.apprise_url),
         apprise_password=get("APPRISE_PASSWORD", str.strip, defaults.apprise_password),
     )

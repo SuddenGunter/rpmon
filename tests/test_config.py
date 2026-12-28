@@ -56,6 +56,11 @@ def test_out_of_range_values_rejected(name, value):
         load({f"RPMON_{name}": value})
 
 
+def test_puppy_name():
+    assert load({}).puppy_name == "The puppy"
+    assert load({"RPMON_PUPPY_NAME": " Rex "}).puppy_name == "Rex"
+
+
 def test_apprise_settings():
     cfg = load({"RPMON_APPRISE_URL": "https://h/notify", "RPMON_APPRISE_PASSWORD": " s3cret "})
     assert cfg.apprise_url == "https://h/notify"

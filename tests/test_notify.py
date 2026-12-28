@@ -8,8 +8,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from rpmon.__main__ import main
+from rpmon.config import DEFAULT_LABELS
 from rpmon.detector import Alert
-from rpmon.notify import AppriseNotifier, ConsoleNotifier, format_alert
+from rpmon.notify import VERBS, AppriseNotifier, ConsoleNotifier, describe, format_alert
 
 ALERT = Alert(-12.0, {"Bark": 0.83, "Whimper (dog)": 0.61})
 
@@ -48,6 +49,25 @@ def test_format_labels():
     assert format_alert(ALERT) == "Bark(0.83), Whimper (dog)(0.61), peak -12 dBFS"
 
 
+@pytest.mark.parametrize(
+    "labels, text",
+    [
+        (["Bark"], "Rex just barked"),
+        (["Dog", "Howl"], "Rex just howled"),
+        (["Whimper", "Dog", "Bark", "Whimper (dog)"], "Rex just whined and barked"),
+        (["Yip", "Howl", "Crying, sobbing"], "Rex just yipped, howled and cried"),
+        (["Dog"], "Rex just made some noise"),
+        (["Meow"], "Rex just made some noise"),  # added through RPMON_LABELS
+    ],
+)
+def test_describe(labels, text):
+    assert describe(Alert(-20.0, dict.fromkeys(labels, 0.9)), "Rex") == text
+
+
+def test_every_default_label_has_a_verb():
+    assert set(DEFAULT_LABELS) - set(VERBS) == {"Dog"}
+
+
 def test_console(caplog):
     ConsoleNotifier().notify(ALERT)
     assert "ALERT check the puppy: Bark(0.83)" in caplog.text
@@ -55,24 +75,24 @@ def test_console(caplog):
 
 def test_apprise_request(server, caplog):
     caplog.set_level(logging.INFO)
-    AppriseNotifier(server.url, "s3cret").notify(ALERT)
+    AppriseNotifier(server.url, "s3cret", "Rex").notify(ALERT)
     wait_for_log(caplog, "notification sent")
     auth = "Basic " + base64.b64encode(b"notify:s3cret").decode()
-    body = {"title": "Check the puppy", "body": format_alert(ALERT)}
+    body = {"title": "🐶 Rex is awake", "body": "Rex just barked and whined"}
     assert server.requests == [("/notify", auth, body)]
 
 
 def test_apprise_retries_until_delivered(server, caplog):
     caplog.set_level(logging.INFO)
     server.statuses = [424, 204]  # not delivered, nothing to deliver to
-    AppriseNotifier(server.url, "s3cret", retry_delays=(0, 0, 0)).notify(ALERT)
+    AppriseNotifier(server.url, "s3cret", "Rex", retry_delays=(0, 0, 0)).notify(ALERT)
     wait_for_log(caplog, "notification sent")
     assert len(server.requests) == 3
 
 
 def test_apprise_gives_up_without_logging_the_password(server, caplog):
     server.statuses = [401] * 5
-    AppriseNotifier(server.url, "s3cret", retry_delays=(0, 0)).notify(ALERT)
+    AppriseNotifier(server.url, "s3cret", "Rex", retry_delays=(0, 0)).notify(ALERT)
     wait_for_log(caplog, "giving up")
     assert len(server.requests) == 3
     assert "s3cret" not in caplog.text
@@ -81,7 +101,7 @@ def test_apprise_gives_up_without_logging_the_password(server, caplog):
 def test_notify_does_not_wait_for_delivery():
     # Nothing listens on this port, and the first retry is a minute away.
     started = time.monotonic()
-    AppriseNotifier("http://127.0.0.1:9/notify", "s3cret", retry_delays=(60,)).notify(ALERT)
+    AppriseNotifier("http://127.0.0.1:9/notify", "s3cret", "Rex", retry_delays=(60,)).notify(ALERT)
     assert time.monotonic() - started < 1
 
 

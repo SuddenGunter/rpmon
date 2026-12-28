@@ -37,6 +37,7 @@ Alerts always go to the log. To get them on your phone too, point rpmon at an
 ```sh
 RPMON_APPRISE_URL=https://apprise.example.com/notify
 RPMON_APPRISE_PASSWORD=...   # APPRISE_PASSWORD of the server; the user is "notify"
+RPMON_PUPPY_NAME=Rex         # optional
 ```
 
 Then check that a message arrives:
@@ -44,6 +45,9 @@ Then check that a message arrives:
 ```sh
 docker compose run --rm rpmon --test-notification
 ```
+
+The message says what was heard, e.g. "🐶 Rex is awake: Rex just barked and
+whined". The log has the exact labels and scores.
 
 Failed sends are retried for about 2 minutes while rpmon keeps listening.
 Analysing a recording never sends notifications.

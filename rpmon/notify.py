@@ -15,7 +15,18 @@ from .detector import Alert
 
 log = logging.getLogger("rpmon.notify")
 
-TITLE = "Check the puppy"
+# What to call each YAMNet label. "Dog" is missing on purpose: it only says that
+# a dog made some sound.
+VERBS = {
+    "Bark": "barked",
+    "Bow-wow": "barked",
+    "Yip": "yipped",
+    "Howl": "howled",
+    "Growling": "growled",
+    "Whimper (dog)": "whined",
+    "Whimper": "whined",
+    "Crying, sobbing": "cried",
+}
 APPRISE_USER = "notify"
 
 
@@ -26,6 +37,16 @@ class Notifier(Protocol):
 def format_alert(alert: Alert) -> str:
     heard = [f"{name}({score:.2f})" for name, score in list(alert.labels.items())[:3]]
     return f"{', '.join(heard)}, peak {alert.peak_dbfs:.0f} dBFS"
+
+
+def describe(alert: Alert, puppy_name: str) -> str:
+    """The phone message, e.g. "The puppy just barked, howled and whined"."""
+    verbs = list(dict.fromkeys(VERBS[name] for name in alert.labels if name in VERBS))
+    if not verbs:
+        return f"{puppy_name} just made some noise"
+    *rest, last = verbs
+    did = f"{', '.join(rest)} and {last}" if rest else last
+    return f"{puppy_name} just {did}"
 
 
 class ConsoleNotifier:
@@ -41,20 +62,26 @@ class AppriseNotifier:
     """
 
     def __init__(
-        self, url: str, password: str, retry_delays: tuple[float, ...] = (2, 5, 15, 30, 60)
+        self,
+        url: str,
+        password: str,
+        puppy_name: str,
+        retry_delays: tuple[float, ...] = (2, 5, 15, 30, 60),
     ) -> None:
         self._url = url
+        self._puppy_name = puppy_name
         token = base64.b64encode(f"{APPRISE_USER}:{password}".encode()).decode()
         self._headers = {"Content-Type": "application/json", "Authorization": f"Basic {token}"}
         self._retry_delays = retry_delays
 
     def notify(self, alert: Alert) -> None:
-        threading.Thread(target=self._deliver, args=(format_alert(alert),), daemon=True).start()
+        message = (f"🐶 {self._puppy_name} is awake", describe(alert, self._puppy_name))
+        threading.Thread(target=self._deliver, args=message, daemon=True).start()
 
-    def _deliver(self, body: str) -> None:
+    def _deliver(self, title: str, body: str) -> None:
         for delay in (*self._retry_delays, None):
             try:
-                self.send(TITLE, body)
+                self.send(title, body)
                 log.info("notification sent")
                 return
             except (OSError, http.client.HTTPException) as e:
