@@ -29,6 +29,25 @@ docker compose run --rm rpmon --debug
 
 All settings are documented in [.env.example](.env.example).
 
+## Notifications
+
+Alerts always go to the log. To get them on your phone too, point rpmon at an
+[Apprise API](https://github.com/caronc/apprise-api) server in `.env`:
+
+```sh
+RPMON_APPRISE_URL=https://apprise.example.com/notify
+RPMON_APPRISE_PASSWORD=...   # APPRISE_PASSWORD of the server; the user is "notify"
+```
+
+Then check that a message arrives:
+
+```sh
+docker compose run --rm rpmon --test-notification
+```
+
+Failed sends are retried for about 2 minutes while rpmon keeps listening.
+Analysing a recording never sends notifications.
+
 ## Audio sources
 
 | `RPMON_SOURCE` | What |

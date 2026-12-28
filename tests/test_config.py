@@ -56,6 +56,28 @@ def test_out_of_range_values_rejected(name, value):
         load({f"RPMON_{name}": value})
 
 
+def test_apprise_settings():
+    cfg = load({"RPMON_APPRISE_URL": "https://h/notify", "RPMON_APPRISE_PASSWORD": " s3cret "})
+    assert cfg.apprise_url == "https://h/notify"
+    assert cfg.apprise_password == "s3cret"
+    assert "s3cret" not in repr(cfg)
+
+
+@pytest.mark.parametrize(
+    "url, password",
+    [
+        ("https://h/notify", ""),
+        ("", "s3cret"),
+        ("h/notify", "s3cret"),
+        ("https://notify:s3cret@h/notify", "s3cret"),
+    ],
+)
+def test_bad_apprise_settings_rejected_without_password(url, password):
+    with pytest.raises(ValueError, match="RPMON_APPRISE_URL") as e:
+        load({"RPMON_APPRISE_URL": url, "RPMON_APPRISE_PASSWORD": password})
+    assert "s3cret" not in str(e.value)
+
+
 def test_parse_labels_with_commas_and_default_threshold():
     labels = parse_labels("Bark:0.5; Crying, sobbing:0.4 ;Whimper (dog);")
     assert labels == {
