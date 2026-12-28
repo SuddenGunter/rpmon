@@ -51,6 +51,27 @@ def test_file_realtime_adds_re():
     assert parse_source("a.wav", realtime=True).input_args == ("-re", "-i", "a.wav")
 
 
+@pytest.mark.parametrize(
+    "spec",
+    [
+        "rtsp:/admin:s3cret@192.168.1.50/x",
+        "rtsp//admin:s3cret@192.168.1.50/x",
+        "rtsp:admin:s3cret@192.168.1.50/x",
+        "admin:s3cret@192.168.1.50/x",
+        "http:/192.168.1.50/flv?password=s3cret",
+    ],
+)
+def test_mistyped_address_rejected_without_repeating_it(spec):
+    with pytest.raises(ValueError, match="mistyped") as e:
+        parse_source(spec)
+    assert "s3cret" not in str(e.value)
+
+
+@pytest.mark.parametrize("spec", ["/recordings/2026-12-28_12-46-16.mka", "12:30.wav", "a@b.wav"])
+def test_ordinary_file_names_accepted(spec):
+    assert parse_source(spec).input_args == ("-i", spec)
+
+
 def test_empty_source_rejected():
     with pytest.raises(ValueError):
         parse_source("  ")

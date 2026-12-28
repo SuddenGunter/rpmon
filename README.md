@@ -41,7 +41,7 @@ All settings are documented in [.env.example](.env.example).
 
 For a Reolink camera, use the `sub` stream: on the Lumus Pro its audio is the same
 16 kHz mono as on `main`. rpmon requests only the audio track. ONVIF isn't needed.
-Characters like `@` in the password must be percent-encoded (`@` is `%40`).
+Characters like `@` and `$` in the password must be percent-encoded (`%40`, `%24`).
 
 If a live source disconnects, or sends nothing for 10 s, rpmon reconnects.
 
