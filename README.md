@@ -45,10 +45,17 @@ Characters like `@` in the password must be percent-encoded (`@` is `%40`).
 
 If a live source disconnects, or sends nothing for 10 s, rpmon reconnects.
 
+To record the camera while rpmon runs, one file per hour in `recordings/`
+(ignored by git, about 15 MB per hour):
+
+```sh
+systemd-inhibit --what=idle:sleep scripts/record.sh   # keeps the laptop awake
+```
+
 To analyse a recording once:
 
 ```sh
-docker compose run --rm -v "$PWD/recordings:/recordings:ro" rpmon --debug --source /recordings/a.wav
+docker compose run --rm -v "$PWD/recordings:/recordings:ro" rpmon --debug --source /recordings/FILE.mka
 ```
 
 ### No audio
