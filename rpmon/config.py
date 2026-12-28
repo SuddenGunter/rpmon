@@ -29,15 +29,16 @@ class Config:
     model_path: Path = Path("models/yamnet.tflite")
     # Skip inference for windows quieter than this (saves CPU on the Pi).
     min_dbfs: float = -50.0
-    # Loudness fallback: anything at least this loud for loud_seconds counts,
-    # even if YAMNet doesn't recognise it.
+    # Loudness fallback: a window at least this loud is a hit even if YAMNet
+    # doesn't recognise it.
     loud_dbfs: float = -25.0
-    loud_seconds: float = 3.0
     labels: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_LABELS))
-    # Consecutive hit windows needed to start an episode (debounce).
-    min_hits: int = 2
-    # An episode ends after this long without hits.
-    quiet_seconds: float = 20.0
+    # Alert after min_hits hit windows within window_seconds. Windows overlap,
+    # so a single short bark can be up to 3 hits; 4 needs more than one.
+    min_hits: int = 4
+    window_seconds: float = 10.0
+    # No further alerts for this long after one.
+    cooldown_seconds: float = 300.0
     hop_seconds: float = 0.5
     # For file sources: play at real-time speed (ffmpeg -re).
     realtime: bool = False
@@ -95,16 +96,20 @@ def load(env: Mapping[str, str] | None = None) -> Config:
         model_path=get("MODEL", Path, defaults.model_path),
         min_dbfs=get("MIN_DBFS", float, defaults.min_dbfs),
         loud_dbfs=get("LOUD_DBFS", float, defaults.loud_dbfs),
-        loud_seconds=get("LOUD_SECONDS", float, defaults.loud_seconds),
         labels=get("LABELS", parse_labels, defaults.labels),
         min_hits=get("MIN_HITS", int, defaults.min_hits),
-        quiet_seconds=get("QUIET_SECONDS", float, defaults.quiet_seconds),
+        window_seconds=get("WINDOW_SECONDS", float, defaults.window_seconds),
+        cooldown_seconds=get("COOLDOWN_SECONDS", float, defaults.cooldown_seconds),
         hop_seconds=get("HOP_SECONDS", float, defaults.hop_seconds),
         realtime=get("REALTIME", _bool, defaults.realtime),
         threads=get("THREADS", int, defaults.threads),
     )
     if cfg.min_hits < 1:
         raise ValueError("RPMON_MIN_HITS must be >= 1")
+    if not cfg.window_seconds > 0:
+        raise ValueError("RPMON_WINDOW_SECONDS must be > 0")
+    if not cfg.cooldown_seconds >= 0:
+        raise ValueError("RPMON_COOLDOWN_SECONDS must be >= 0")
     if not 0 < cfg.hop_seconds <= 0.975:
         raise ValueError("RPMON_HOP_SECONDS must be in (0, 0.975]")
     return cfg

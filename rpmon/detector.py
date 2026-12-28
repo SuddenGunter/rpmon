@@ -1,50 +1,31 @@
-"""Turn per-window observations into noise "episodes".
+"""Decide when the noise is worth an alert.
 
-A window is a hit if a watched label scores at or above its threshold, or
-if the audio has stayed loud (>= loud_dbfs) for at least loud_seconds. An
-episode starts after min_hits consecutive hits and ends after quiet_seconds
-without a hit.
+A window is a hit if a watched label reaches its threshold, or if it is at
+least loud_dbfs loud. min_hits hits within window_seconds raise one alert,
+followed by cooldown_seconds of silence.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Literal, Mapping
+from collections import deque
+from dataclasses import dataclass
+from typing import Mapping
 
 LOUD = "loud noise"
 
 
-@dataclass
-class Episode:
-    started_at: float
-    last_hit_at: float
-    peak_dbfs: float
-    hits: int = 0
-    # Max score seen per label; LOUD counts windows that hit on loudness only.
-    labels: dict[str, float] = field(default_factory=dict)
-
-    @property
-    def duration(self) -> float:
-        return self.last_hit_at - self.started_at
-
-    def add(self, t: float, dbfs: float, label_hits: Mapping[str, float], loud: bool):
-        self.last_hit_at = t
-        self.peak_dbfs = max(self.peak_dbfs, dbfs)
-        self.hits += 1
-        for name, score in label_hits.items():
-            self.labels[name] = max(self.labels.get(name, 0.0), score)
-        if loud and not label_hits:
-            self.labels[LOUD] = 1.0
-
-    def top_labels(self, k: int = 3) -> list[tuple[str, float]]:
-        return sorted(self.labels.items(), key=lambda kv: -kv[1])[:k]
+@dataclass(frozen=True)
+class Hit:
+    t: float
+    dbfs: float
+    labels: dict[str, float]  # empty if the window was only loud
 
 
 @dataclass(frozen=True)
-class Event:
-    kind: Literal["start", "end"]
-    t: float
-    episode: Episode
+class Alert:
+    peak_dbfs: float
+    labels: dict[str, float]  # best score per label, highest first
+    loud: bool  # some hits were loud but had no watched label
 
 
 class Detector:
@@ -52,60 +33,44 @@ class Detector:
         self,
         thresholds: Mapping[str, float],
         loud_dbfs: float = -25.0,
-        loud_seconds: float = 3.0,
-        min_hits: int = 2,
-        quiet_seconds: float = 20.0,
+        min_hits: int = 4,
+        window_seconds: float = 10.0,
+        cooldown_seconds: float = 300.0,
     ):
         self.thresholds = dict(thresholds)
         self.loud_dbfs = loud_dbfs
-        self.loud_seconds = loud_seconds
         self.min_hits = min_hits
-        self.quiet_seconds = quiet_seconds
-        self._loud_since: float | None = None
-        self._pending: Episode | None = None  # hits not yet reaching min_hits
-        self._active: Episode | None = None
+        self.window_seconds = window_seconds
+        self.cooldown_seconds = cooldown_seconds
+        self._hits: deque[Hit] = deque()
+        self._last_alert: float | None = None
 
-    @property
-    def active(self) -> Episode | None:
-        return self._active
-
-    def update(self, t: float, dbfs: float, scores: Mapping[str, float]) -> list[Event]:
+    def update(self, t: float, dbfs: float, scores: Mapping[str, float]) -> Alert | None:
         """Feed one window observed at time t (seconds, monotonic)."""
-        label_hits = {
+        labels = {
             name: s
             for name, s in scores.items()
             if name in self.thresholds and s >= self.thresholds[name]
         }
+        if not labels and dbfs < self.loud_dbfs:
+            return None
 
-        if dbfs >= self.loud_dbfs:
-            if self._loud_since is None:
-                self._loud_since = t
-        else:
-            self._loud_since = None
-        loud = self._loud_since is not None and t - self._loud_since >= self.loud_seconds
+        self._hits.append(Hit(t, dbfs, labels))
+        while t - self._hits[0].t > self.window_seconds:
+            self._hits.popleft()
 
-        events: list[Event] = []
-        if label_hits or loud:
-            if self._active is not None:
-                self._active.add(t, dbfs, label_hits, loud)
-            else:
-                if self._pending is None:
-                    self._pending = Episode(started_at=t, last_hit_at=t, peak_dbfs=dbfs)
-                self._pending.add(t, dbfs, label_hits, loud)
-                if self._pending.hits >= self.min_hits:
-                    self._active, self._pending = self._pending, None
-                    events.append(Event("start", t, self._active))
-        else:
-            self._pending = None
-            if self._active is not None and t - self._active.last_hit_at >= self.quiet_seconds:
-                events.append(Event("end", t, self._active))
-                self._active = None
-        return events
+        if len(self._hits) < self.min_hits:
+            return None
+        if self._last_alert is not None and t - self._last_alert < self.cooldown_seconds:
+            return None
 
-    def flush(self, t: float) -> list[Event]:
-        """End the current episode, e.g. on shutdown or end of file."""
-        self._pending = None
-        if self._active is None:
-            return []
-        ep, self._active = self._active, None
-        return [Event("end", t, ep)]
+        self._last_alert = t
+        best: dict[str, float] = {}
+        for hit in self._hits:
+            for name, score in hit.labels.items():
+                best[name] = max(best.get(name, 0.0), score)
+        return Alert(
+            peak_dbfs=max(h.dbfs for h in self._hits),
+            labels=dict(sorted(best.items(), key=lambda kv: -kv[1])),
+            loud=any(not h.labels for h in self._hits),
+        )

@@ -5,29 +5,22 @@ from __future__ import annotations
 import logging
 from typing import Protocol
 
-from .detector import Event
+from .detector import LOUD, Alert
 
 log = logging.getLogger("rpmon.notify")
 
 
 class Notifier(Protocol):
-    def notify(self, event: Event) -> None: ...
+    def notify(self, alert: Alert) -> None: ...
 
 
-def _labels(event: Event) -> str:
-    return " ".join(f"{name}({score:.2f})" for name, score in event.episode.top_labels())
-
-
-def format_event(event: Event) -> str:
-    ep = event.episode
-    if event.kind == "start":
-        return f"START {_labels(event)} peak {ep.peak_dbfs:.0f} dBFS"
-    return (
-        f"END after {ep.duration:.0f}s, {ep.hits} hits, peak {ep.peak_dbfs:.0f} dBFS,"
-        f" top: {_labels(event)}"
-    )
+def format_alert(alert: Alert) -> str:
+    heard = [f"{name}({score:.2f})" for name, score in list(alert.labels.items())[:3]]
+    if alert.loud:
+        heard.append(LOUD)
+    return f"ALERT check the puppy: {', '.join(heard)}, peak {alert.peak_dbfs:.0f} dBFS"
 
 
 class ConsoleNotifier:
-    def notify(self, event: Event) -> None:
-        log.warning("%s", format_event(event))
+    def notify(self, alert: Alert) -> None:
+        log.warning("%s", format_alert(alert))

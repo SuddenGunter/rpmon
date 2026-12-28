@@ -47,9 +47,9 @@ def main(argv: list[str] | None = None) -> int:
     detector = Detector(
         cfg.labels,
         loud_dbfs=cfg.loud_dbfs,
-        loud_seconds=cfg.loud_seconds,
         min_hits=cfg.min_hits,
-        quiet_seconds=cfg.quiet_seconds,
+        window_seconds=cfg.window_seconds,
+        cooldown_seconds=cfg.cooldown_seconds,
     )
     notifier = ConsoleNotifier()
 
@@ -57,10 +57,9 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
 
     log.info("listening for: %s", ", ".join(f"{k}>={v}" for k, v in cfg.labels.items()))
-    t = 0.0
     try:
         for w in stream_windows(source, cfg.hop_seconds, stop):
-            # Live: wall-clock seconds, so reconnect gaps count as quiet time.
+            # Live: wall-clock seconds, so time spent reconnecting counts.
             # File: position in the file, so results don't depend on speed.
             t = time.monotonic() if source.live else w.offset
             if w.dbfs < cfg.min_dbfs:
@@ -72,16 +71,14 @@ def main(argv: list[str] | None = None) -> int:
                 if log.isEnabledFor(logging.DEBUG):
                     top = "  ".join(f"{n}={s:.2f}" for n, s in clf.top(all_scores))
                     log.debug("%6.1f dBFS  %s", w.dbfs, top)
-            for event in detector.update(t, w.dbfs, scores):
-                notifier.notify(event)
+            alert = detector.update(t, w.dbfs, scores)
+            if alert:
+                notifier.notify(alert)
     except KeyboardInterrupt:
         pass
     except RuntimeError as e:
         log.error("%s", e)
         return 1
-    finally:
-        for event in detector.flush(time.monotonic() if source.live else t):
-            notifier.notify(event)
     return 0
 
 

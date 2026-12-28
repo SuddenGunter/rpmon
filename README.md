@@ -1,19 +1,19 @@
 # rpmon
 
 Reolink puppy monitor. Listens to an audio stream, recognises barks, whines
-and other noise, and logs when an episode starts and ends.
+and other noise, and tells you to go check the puppy.
 
 ```
-2026-12-28 01:49:17 WARNING START Dog(0.89) Bark(0.74) peak -21 dBFS
-2026-12-28 01:50:46 WARNING END after 89s, 131 hits, peak -12 dBFS, top: Dog(0.93) Bark(0.88) Yip(0.61)
+2026-12-28 03:12:40 WARNING ALERT check the puppy: Dog(0.89), Bark(0.74), peak -21 dBFS
 ```
 
 How it works: ffmpeg reads the source as 16 kHz mono, the audio is cut into
 0.975 s windows every 0.5 s, and
 [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet)
 scores each window. A window is a hit if a watched label reaches its threshold,
-or if the audio has been loud for a few seconds even though YAMNet didn't
-recognise it. Consecutive hits start an episode; a quiet period ends it.
+or if it is loud even though YAMNet didn't recognise it. Four hits within 10 s
+raise an alert, so a single bark doesn't. After an alert rpmon stays silent for
+5 minutes, then alerts again if there is still noise.
 
 ## Run
 
