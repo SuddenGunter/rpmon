@@ -6,6 +6,7 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
+from prometheus_client import REGISTRY
 
 from rpmon.__main__ import main
 from rpmon.config import DEFAULT_LABELS
@@ -36,6 +37,13 @@ def server():
     yield srv
     srv.shutdown()
     srv.server_close()
+
+
+def notifications():
+    return [
+        REGISTRY.get_sample_value("rpmon_notifications_total", {"result": r})
+        for r in ("sent", "failed")
+    ]
 
 
 def wait_for_log(caplog, text):
@@ -85,16 +93,20 @@ def test_apprise_request(server, caplog):
 def test_apprise_retries_until_delivered(server, caplog):
     caplog.set_level(logging.INFO)
     server.statuses = [424, 204]  # not delivered, nothing to deliver to
+    sent, failed = notifications()
     AppriseNotifier(server.url, "s3cret", "Rex", retry_delays=(0, 0, 0)).notify(ALERT)
     wait_for_log(caplog, "notification sent")
     assert len(server.requests) == 3
+    assert notifications() == [sent + 1, failed]  # retries are not failures
 
 
 def test_apprise_gives_up_without_logging_the_password(server, caplog):
     server.statuses = [401] * 5
+    sent, failed = notifications()
     AppriseNotifier(server.url, "s3cret", "Rex", retry_delays=(0, 0)).notify(ALERT)
     wait_for_log(caplog, "giving up")
     assert len(server.requests) == 3
+    assert notifications() == [sent, failed + 1]
     assert "s3cret" not in caplog.text
 
 

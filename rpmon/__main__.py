@@ -12,6 +12,7 @@ import threading
 import time
 
 from . import config as config_mod
+from . import metrics
 from .audio import stream_windows
 from .classifier import YamnetClassifier
 from .detector import Detector
@@ -77,6 +78,11 @@ def main(argv: list[str] | None = None) -> int:
         notifiers.append(AppriseNotifier(cfg.apprise_url, cfg.apprise_password, cfg.puppy_name))
         log.info("sending notifications to %s", cfg.apprise_url)
 
+    for name in cfg.labels:
+        metrics.DETECTIONS.labels(name)  # start at 0
+    if cfg.metrics_port and source.live:
+        metrics.serve(cfg.metrics_port)
+
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
 
@@ -86,17 +92,23 @@ def main(argv: list[str] | None = None) -> int:
             # Live: wall-clock seconds, so time spent reconnecting counts.
             # File: position in the file, so results don't depend on speed.
             t = time.monotonic() if source.live else w.offset
+            metrics.LEVEL.observe(w.dbfs)
             if w.dbfs < cfg.min_dbfs:
                 scores = {}
                 log.debug("%6.1f dBFS  (below min, skipped)", w.dbfs)
             else:
-                all_scores = clf.scores(w.samples)
+                with metrics.CLASSIFY_SECONDS.time():
+                    all_scores = clf.scores(w.samples)
                 scores = {name: float(all_scores[i]) for name, i in watched.items()}
+                for name, score in scores.items():
+                    if score >= cfg.labels[name]:
+                        metrics.DETECTIONS.labels(name).inc()
                 if log.isEnabledFor(logging.DEBUG):
                     top = "  ".join(f"{n}={s:.2f}" for n, s in clf.top(all_scores))
                     log.debug("%6.1f dBFS  %s", w.dbfs, top)
             alert = detector.update(t, w.dbfs, scores)
             if alert:
+                metrics.ALERTS.inc()
                 for notifier in notifiers:
                     notifier.notify(alert)
     except KeyboardInterrupt:
