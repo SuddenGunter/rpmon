@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Protocol
 
-from .detector import LOUD, Alert
+from .detector import Alert
 
 log = logging.getLogger("rpmon.notify")
 
@@ -16,8 +16,6 @@ class Notifier(Protocol):
 
 def format_alert(alert: Alert) -> str:
     heard = [f"{name}({score:.2f})" for name, score in list(alert.labels.items())[:3]]
-    if alert.loud:
-        heard.append(LOUD)
     return f"ALERT check the puppy: {', '.join(heard)}, peak {alert.peak_dbfs:.0f} dBFS"
 
 

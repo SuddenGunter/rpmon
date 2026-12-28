@@ -29,9 +29,6 @@ class Config:
     model_path: Path = Path("models/yamnet.tflite")
     # Skip inference for windows quieter than this (saves CPU on the Pi).
     min_dbfs: float = -50.0
-    # Loudness fallback: a window at least this loud is a hit even if YAMNet
-    # doesn't recognise it.
-    loud_dbfs: float = -25.0
     labels: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_LABELS))
     # Alert after min_hits hit windows within window_seconds. Windows overlap,
     # so a single short bark can be up to 3 hits; 4 needs more than one.
@@ -95,7 +92,6 @@ def load(env: Mapping[str, str] | None = None) -> Config:
         source=get("SOURCE", str, defaults.source),
         model_path=get("MODEL", Path, defaults.model_path),
         min_dbfs=get("MIN_DBFS", float, defaults.min_dbfs),
-        loud_dbfs=get("LOUD_DBFS", float, defaults.loud_dbfs),
         labels=get("LABELS", parse_labels, defaults.labels),
         min_hits=get("MIN_HITS", int, defaults.min_hits),
         window_seconds=get("WINDOW_SECONDS", float, defaults.window_seconds),

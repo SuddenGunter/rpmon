@@ -1,19 +1,18 @@
 # rpmon
 
-Reolink puppy monitor. Listens to an audio stream, recognises barks, whines
-and other noise, and tells you to go check the puppy.
+Reolink puppy monitor. Listens to an audio stream, recognises barks,
+whines and howls, and tells you to go check the puppy.
 
 ```
 2026-12-28 03:12:40 WARNING ALERT check the puppy: Dog(0.89), Bark(0.74), peak -21 dBFS
 ```
 
-How it works: ffmpeg reads the source as 16 kHz mono, the audio is cut into
-0.975 s windows every 0.5 s, and
+How it works: ffmpeg converts any source to the 16 kHz mono that
 [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet)
-scores each window. A window is a hit if a watched label reaches its threshold,
-or if it is loud even though YAMNet didn't recognise it. Four hits within 10 s
-raise an alert, so a single bark doesn't. After an alert rpmon stays silent for
-5 minutes, then alerts again if there is still noise.
+expects. The audio is cut into 0.975 s windows every 0.5 s, and YAMNet scores
+each one. A window is a hit if a watched label reaches its threshold. Four hits
+within 10 s raise an alert, so a single bark doesn't. After an alert rpmon stays
+silent for 5 minutes, then alerts again if the puppy is still at it.
 
 ## Run
 
@@ -48,7 +47,7 @@ To analyse a recording once:
 docker compose run --rm -v "$PWD/recordings:/recordings:ro" rpmon --debug --source /recordings/a.wav
 ```
 
-### No audio, or constant "loud noise"
+### No audio
 
 - `audio source stalled`: that input isn't delivering audio. Pick another one
   from `pactl list short sources`, as `pulse:<name>`.
@@ -56,8 +55,6 @@ docker compose run --rm -v "$PWD/recordings:/recordings:ro" rpmon --debug --sour
   `.env` has the `COMPOSE_FILE` line. This is tested with rootless podman and
   PipeWire. A host running PulseAudio itself, or Docker instead of podman, may
   also need its cookie mounted and `PULSE_COOKIE` set.
-- `loud noise` all the time in a quiet room: the mic gain is too high. Lower
-  it, or raise `RPMON_LOUD_DBFS`.
 
 ### Fake camera
 

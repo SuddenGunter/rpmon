@@ -6,7 +6,7 @@ BARK = (-30.0, {"Bark": 0.9})
 
 
 def make(**kw):
-    params = dict(loud_dbfs=-25.0, min_hits=4, window_seconds=10.0, cooldown_seconds=300.0)
+    params = dict(min_hits=4, window_seconds=10.0, cooldown_seconds=300.0)
     params.update(kw)
     return Detector(TH, **params)
 
@@ -47,12 +47,9 @@ def test_below_threshold_and_unwatched_labels_ignored():
     assert alert is not None and alert.labels == {"Whimper (dog)": 0.3}
 
 
-def test_loud_windows_count_without_labels():
-    det = make(min_hits=2)
-    assert det.update(0.0, -25, {}) is None
-    alert = det.update(0.5, -20, {})
-    assert alert is not None
-    assert alert.loud and alert.labels == {} and alert.peak_dbfs == -20
+def test_loud_noise_without_a_watched_label_never_alerts():
+    frames = [(i * 0.5, 0.0, {"Typing": 0.9}) for i in range(100)]
+    assert alert_times(make(), frames) == []
 
 
 def test_alert_summarises_recent_hits_only():
@@ -63,7 +60,6 @@ def test_alert_summarises_recent_hits_only():
     assert alert is not None
     assert list(alert.labels.items()) == [("Bark", 0.8), ("Whimper (dog)", 0.7)]
     assert alert.peak_dbfs == -28
-    assert not alert.loud
 
 
 def test_cooldown_then_alerts_again_if_still_noisy():

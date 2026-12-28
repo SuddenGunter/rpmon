@@ -46,7 +46,6 @@ def main(argv: list[str] | None = None) -> int:
 
     detector = Detector(
         cfg.labels,
-        loud_dbfs=cfg.loud_dbfs,
         min_hits=cfg.min_hits,
         window_seconds=cfg.window_seconds,
         cooldown_seconds=cfg.cooldown_seconds,
