@@ -1,2 +1,103 @@
 # rpmon
-Reolink puppy monitor
+
+Reolink puppy monitor. Listens to an audio stream, recognises barks,
+whines and howls, and tells you to go check the puppy.
+
+```
+2026-12-28 03:12:40 WARNING ALERT check the puppy: Dog(0.89), Bark(0.74), peak -21 dBFS
+```
+
+How it works: ffmpeg converts any source to the 16 kHz mono that
+[YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet)
+expects. The audio is cut into 0.975 s windows every 0.5 s, and YAMNet scores
+each one. A window is a hit if a watched label reaches its threshold. Four hits
+within 10 s raise an alert, so a single bark doesn't. After an alert rpmon stays
+silent for 5 minutes, then alerts again if the puppy is still at it.
+
+## Run
+
+```sh
+cp .env.example .env          # set RPMON_SOURCE; remove COMPOSE_FILE if it isn't the laptop mic
+docker compose up --build rpmon
+```
+
+To see the level and top labels of every window, for tuning thresholds:
+
+```sh
+docker compose run --rm rpmon --debug
+```
+
+All settings are documented in [.env.example](.env.example).
+
+## Audio sources
+
+| `RPMON_SOURCE` | What |
+| --- | --- |
+| `pulse:default` | laptop mic; list others with `pactl list short sources` |
+| `rtsp://localhost:8554/cam` | fake camera, see below |
+| `rtsp://USER:PASS@CAMERA_IP:554/h264Preview_01_sub` | Reolink camera with RTSP enabled |
+| `alsa:plughw:1,0` | mic wired to a Raspberry Pi |
+| `/path/to/file.wav` | a recording, see below |
+
+For a Reolink camera, use the `sub` stream: on the Lumus Pro its audio is the same
+16 kHz mono as on `main`. rpmon requests only the audio track. ONVIF isn't needed.
+Characters like `@` in the password must be percent-encoded (`@` is `%40`).
+
+If a live source disconnects, or sends nothing for 10 s, rpmon reconnects.
+
+To record the camera while rpmon runs, one file per hour in `recordings/`
+(ignored by git, about 15 MB per hour):
+
+```sh
+systemd-inhibit --what=idle:sleep scripts/record.sh   # keeps the laptop awake
+```
+
+To analyse a recording once:
+
+```sh
+docker compose run --rm -v "$PWD/recordings:/recordings:ro" rpmon --debug --source /recordings/FILE.mka
+```
+
+### No audio
+
+- `audio source stalled`: that input isn't delivering audio. Pick another one
+  from `pactl list short sources`, as `pulse:<name>`.
+- `Connection refused` or `Access denied` for a `pulse:` source: check that
+  `.env` has the `COMPOSE_FILE` line. This is tested with rootless podman and
+  PipeWire. A host running PulseAudio itself, or Docker instead of podman, may
+  also need its cookie mounted and `PULSE_COOKIE` set.
+
+### Fake camera
+
+Publishes the laptop mic, or a looped file, over RTSP like a real camera would:
+
+```sh
+docker compose --profile fake-camera up -d mediamtx
+scripts/fake_camera.sh                  # laptop mic (PULSE_SOURCE=<name> to choose)
+scripts/fake_camera.sh recordings/a.wav # or a looped file
+```
+
+## Tests
+
+```sh
+docker build --target test -t rpmon:test . && docker run --rm rpmon:test
+```
+
+Or without a container (needs ffmpeg and Python 3.11+ with venv):
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+scripts/fetch_model.sh
+.venv/bin/pytest
+```
+
+## Raspberry Pi 4
+
+Needs a 64-bit OS. Build on the Pi with `docker compose build`, or
+cross-build on a machine with `qemu-user-static`:
+
+```sh
+podman build --platform linux/amd64,linux/arm64 --manifest rpmon:latest .
+```
+
+For a wired mic, see the comments in [compose.yaml](compose.yaml).

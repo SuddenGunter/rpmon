@@ -1,0 +1,32 @@
+services:
+  rpmon:
+    build:
+      context: .
+      target: runtime
+    image: localhost/rpmon:latest
+    env_file:
+      - path: .env
+        required: false
+        # Pass values as they are: a "$" in the camera password is not a variable.
+        format: raw
+    # Host networking so rtsp://localhost:8554 (fake camera) and LAN cameras
+    # are reachable without port juggling.
+    network_mode: host
+    # Also comes back after a reboot. For recordings use `docker compose run`,
+    # otherwise the file is analysed again and again.
+    restart: unless-stopped
+    # Raspberry Pi with a wired USB mic: RPMON_SOURCE=alsa:plughw:1,0 and
+    # devices:
+    #   - /dev/snd:/dev/snd
+    # group_add:
+    #   - audio
+
+  # Local RTSP server standing in for the Reolink camera; feed it with
+  # scripts/fake_camera.sh. Start with: docker compose --profile fake-camera up -d mediamtx
+  mediamtx:
+    image: docker.io/bluenviron/mediamtx:1
+    profiles: [fake-camera]
+    ports:
+      # This machine only: the stream can carry the live mic and has no login.
+      - "127.0.0.1:8554:8554"
+    restart: unless-stopped
