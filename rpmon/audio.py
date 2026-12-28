@@ -9,12 +9,12 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass
-from typing import Iterator
+from typing import IO, Iterator
 
 import numpy as np
 
 from . import SAMPLE_RATE, WINDOW_SAMPLES
-from .source import Source
+from .source import Source, redact
 
 log = logging.getLogger(__name__)
 
@@ -108,6 +108,18 @@ def read_chunks(
             raise TimeoutError(f"no audio for {stall_seconds:.0f}s")
 
 
+def log_ffmpeg_errors(stderr: IO[bytes], source: Source) -> None:
+    """Log ffmpeg's messages without the credentials it prints in URLs."""
+    spec = source.input_args[-1] if source.input_args else ""
+    with stderr:
+        for raw in stderr:
+            line = raw.decode("utf-8", "replace").rstrip()
+            if spec:
+                line = line.replace(spec, source.display)
+            if line:
+                log.warning("ffmpeg: %s", redact(line))
+
+
 def stream_windows(
     source: Source,
     hop_seconds: float = 0.5,
@@ -119,6 +131,7 @@ def stream_windows(
 
     A live source whose ffmpeg exits (camera reboot) or stops delivering
     audio for stall_seconds (WiFi drop) is restarted with exponential backoff.
+    A file that can't be read to the end raises RuntimeError.
     """
     stop = stop or threading.Event()
     hop = int(round(hop_seconds * SAMPLE_RATE))
@@ -128,12 +141,17 @@ def stream_windows(
 
     while not stop.is_set():
         log.info("opening audio source %s", source.display)
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        assert proc.stdout is not None and proc.stderr is not None
+        errors = threading.Thread(
+            target=log_ffmpeg_errors, args=(proc.stderr, source), daemon=True
+        )
+        errors.start()
+        stalled = False
         windower = Windower(hop=hop)
         got_data = False
         pending = b""
         try:
-            assert proc.stdout is not None
             for chunk in read_chunks(proc.stdout.fileno(), stop, stall_seconds):
                 if not got_data:
                     log.info("receiving audio")
@@ -150,6 +168,7 @@ def stream_windows(
                 except subprocess.TimeoutExpired:
                     pass
         except TimeoutError as e:
+            stalled = True
             log.warning("audio source stalled: %s", e)
         finally:
             if proc.poll() is None:
@@ -159,13 +178,15 @@ def stream_windows(
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
-            if proc.stdout is not None:
-                proc.stdout.close()
+            proc.stdout.close()
+            errors.join(timeout=2)
 
         if stop.is_set():
             return
         if not source.live:
-            if proc.returncode not in (0, None) and not got_data:
+            if stalled:
+                raise RuntimeError("stopped before the end of the file: no audio")
+            if proc.returncode != 0:
                 raise RuntimeError(f"ffmpeg failed (exit {proc.returncode})")
             return
 

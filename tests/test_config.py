@@ -19,7 +19,7 @@ def test_defaults():
 def test_env_overrides():
     cfg = load(
         {
-            "RPMON_SOURCE": "alsa:hw:1,0",
+            "RPMON_SOURCE": "alsa:plughw:1,0",
             "RPMON_MIN_DBFS": "-40",
             "RPMON_WINDOW_SECONDS": "7.5",
             "RPMON_COOLDOWN_SECONDS": "60",
@@ -29,7 +29,7 @@ def test_env_overrides():
             "RPMON_LABELS": "Bark:0.7",
         }
     )
-    assert cfg.source == "alsa:hw:1,0"
+    assert cfg.source == "alsa:plughw:1,0"
     assert cfg.min_dbfs == -40
     assert cfg.window_seconds == 7.5
     assert cfg.cooldown_seconds == 60

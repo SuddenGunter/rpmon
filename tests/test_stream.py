@@ -10,7 +10,7 @@ import pytest
 
 from rpmon import audio
 from rpmon.audio import read_chunks, stream_windows
-from rpmon.source import Source
+from rpmon.source import Source, parse_source
 
 ONE_WINDOW = "import sys; sys.stdout.buffer.write(bytes(31200)); sys.stdout.flush()"
 LIVE = Source((), live=True, display="fake")
@@ -88,3 +88,25 @@ def test_ffmpeg_is_stopped_when_stream_is_closed(fake_ffmpeg, monkeypatch):
     next(stream)
     stream.close()
     assert procs[0].poll() is not None
+
+
+@pytest.mark.parametrize("ending", ["raise SystemExit(3)", "import time; time.sleep(60)"])
+def test_partly_read_file_raises(fake_ffmpeg, ending):
+    fake_ffmpeg(ONE_WINDOW + "; " + ending)
+    stream = stream_windows(FILE, stall_seconds=0.2)
+    next(stream)
+    with pytest.raises(RuntimeError):
+        next(stream)
+
+
+def test_ffmpeg_errors_are_logged_without_credentials(fake_ffmpeg, caplog):
+    url = "rtsp://admin:pa ss@cam/x"  # the space defeats URL matching alone
+    source = parse_source(url)
+    fake_ffmpeg(f"import sys; sys.stderr.write('cannot open {url}: refused'); " + ONE_WINDOW)
+    stream = stream_windows(source, max_backoff=0.05)
+    with caplog.at_level("INFO"):
+        next(stream), next(stream)  # the second one means the first process is done
+    stream.close()
+    assert "ffmpeg: cannot open" in caplog.text
+    assert "refused" in caplog.text
+    assert "admin" not in caplog.text and "pa ss" not in caplog.text

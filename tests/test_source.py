@@ -28,6 +28,17 @@ def test_rtsp_uses_tcp_and_redacts_display():
     assert s.display == "rtsp://***@192.168.1.50:554/h264Preview_01_sub"
 
 
+def test_other_network_schemes_are_live_and_redacted():
+    s = parse_source("rtmp://cam/b?user=admin&password=s3cret")
+    assert s.input_args == ("-i", "rtmp://cam/b?user=admin&password=s3cret")
+    assert s.live
+    assert s.display == "rtmp://cam/b?***"
+
+
+def test_file_url_is_not_live():
+    assert not parse_source("file:///a.wav").live
+
+
 def test_file_is_not_live():
     s = parse_source("recordings/bark.wav")
     assert s.input_args == ("-i", "recordings/bark.wav")
@@ -49,6 +60,12 @@ def test_empty_source_rejected():
         ("rtsp://u:p@h/x", "rtsp://***@h/x"),
         ("rtsp://h:554/x", "rtsp://h:554/x"),
         ("https://user@h/x", "https://***@h/x"),
+        ("rtsp://u:p@ss@h/x", "rtsp://***@h/x"),
+        ("rtsp://u:p/s?s@h/x", "rtsp://***@h/x"),
+        ("http://h/flv?user=u&password=p", "http://h/flv?***"),
+        ("http://h/x?mail=a@b&password=p", "http://***@b?***"),
+        ("Error opening rtsp://u:p@h/x: refused", "Error opening rtsp://***@h/x: refused"),
+        ("no url here? a@b", "no url here? a@b"),
     ],
 )
 def test_redact(url, expected):

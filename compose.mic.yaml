@@ -1,0 +1,13 @@
+# Adds the desktop's microphone (pulse: sources). Enabled by the COMPOSE_FILE
+# line in .env; leave it out for cameras and on machines without a desktop.
+services:
+  rpmon:
+    # The host's pulse directory is private to its user. In rootless podman,
+    # root in the container is that user.
+    user: "0:0"
+    environment:
+      PULSE_SERVER: unix:/run/pulse/native
+    volumes:
+      # The directory rather than the socket, so that the container still finds
+      # the socket after the audio server restarts.
+      - ${XDG_RUNTIME_DIR:-/run/user/1000}/pulse:/run/pulse

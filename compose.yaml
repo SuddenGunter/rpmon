@@ -7,17 +7,15 @@ services:
     env_file:
       - path: .env
         required: false
-    environment:
-      # Laptop mic through the host's PulseAudio/PipeWire socket.
-      PULSE_SERVER: unix:/run/pulse/native
-    volumes:
-      - ${XDG_RUNTIME_DIR:-/run/user/1000}/pulse/native:/run/pulse/native
+        # Pass values as they are: a "$" in the camera password is not a variable.
+        format: raw
     # Host networking so rtsp://localhost:8554 (fake camera) and LAN cameras
     # are reachable without port juggling.
     network_mode: host
+    # Also comes back after a reboot. For recordings use `docker compose run`,
+    # otherwise the file is analysed again and again.
     restart: unless-stopped
-    # Raspberry Pi with a wired USB mic: drop the pulse bits above and use
-    #   RPMON_SOURCE=alsa:hw:1,0
+    # Raspberry Pi with a wired USB mic: RPMON_SOURCE=alsa:plughw:1,0 and
     # devices:
     #   - /dev/snd:/dev/snd
     # group_add:
@@ -29,5 +27,6 @@ services:
     image: docker.io/bluenviron/mediamtx:1
     profiles: [fake-camera]
     ports:
-      - "8554:8554"
+      # This machine only: the stream can carry the live mic and has no login.
+      - "127.0.0.1:8554:8554"
     restart: unless-stopped

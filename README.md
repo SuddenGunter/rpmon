@@ -18,7 +18,7 @@ raise an alert, so a single bark doesn't. After an alert rpmon stays silent for
 ## Run
 
 ```sh
-cp .env.example .env          # set RPMON_SOURCE
+cp .env.example .env          # set RPMON_SOURCE; remove COMPOSE_FILE if it isn't the laptop mic
 docker compose up --build rpmon
 ```
 
@@ -37,15 +37,25 @@ All settings are documented in [.env.example](.env.example).
 | `pulse:default` | laptop mic; list others with `pactl list short sources` |
 | `rtsp://localhost:8554/cam` | fake camera, see below |
 | `rtsp://USER:PASS@CAMERA_IP:554/h264Preview_01_sub` | Reolink camera with RTSP enabled |
-| `alsa:hw:1,0` | mic wired to a Raspberry Pi |
-| `/path/to/file.wav` | a recording; must be mounted into the container |
+| `alsa:plughw:1,0` | mic wired to a Raspberry Pi |
+| `/path/to/file.wav` | a recording, see below |
 
 If a live source disconnects, or sends nothing for 10 s, rpmon reconnects.
+
+To analyse a recording once:
+
+```sh
+docker compose run --rm -v "$PWD/recordings:/recordings:ro" rpmon --debug --source /recordings/a.wav
+```
 
 ### No audio, or constant "loud noise"
 
 - `audio source stalled`: that input isn't delivering audio. Pick another one
   from `pactl list short sources`, as `pulse:<name>`.
+- `Connection refused` or `Access denied` for a `pulse:` source: check that
+  `.env` has the `COMPOSE_FILE` line. This is tested with rootless podman and
+  PipeWire. A host running PulseAudio itself, or Docker instead of podman, may
+  also need its cookie mounted and `PULSE_COOKIE` set.
 - `loud noise` all the time in a quiet room: the mic gain is too high. Lower
   it, or raise `RPMON_LOUD_DBFS`.
 
