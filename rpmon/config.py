@@ -1,0 +1,110 @@
+"""Configuration from RPMON_* environment variables."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Mapping
+
+DEFAULT_THRESHOLD = 0.5
+
+# YAMNet (AudioSet) display names worth reacting to for a puppy in a crate.
+DEFAULT_LABELS: dict[str, float] = {
+    "Bark": 0.5,
+    "Dog": 0.5,
+    "Whimper (dog)": 0.3,
+    "Whimper": 0.3,
+    "Howl": 0.4,
+    "Yip": 0.4,
+    "Bow-wow": 0.5,
+    "Growling": 0.5,
+    "Crying, sobbing": 0.4,
+}
+
+
+@dataclass(frozen=True)
+class Config:
+    source: str = "pulse:default"
+    model_path: Path = Path("models/yamnet.tflite")
+    # Skip inference for windows quieter than this (saves CPU on the Pi).
+    min_dbfs: float = -50.0
+    # Loudness fallback: anything at least this loud for loud_seconds counts,
+    # even if YAMNet doesn't recognise it.
+    loud_dbfs: float = -25.0
+    loud_seconds: float = 3.0
+    labels: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_LABELS))
+    # Consecutive hit windows needed to start an episode (debounce).
+    min_hits: int = 2
+    # An episode ends after this long without hits.
+    quiet_seconds: float = 20.0
+    hop_seconds: float = 0.5
+    # For file sources: play at real-time speed (ffmpeg -re).
+    realtime: bool = False
+    threads: int | None = None
+
+
+def parse_labels(spec: str) -> dict[str, float]:
+    """Parse "Bark:0.5;Whimper (dog):0.3;Howl" into {label: threshold}.
+
+    Entries are separated by ';' because some YAMNet labels contain commas.
+    A missing threshold means DEFAULT_THRESHOLD.
+    """
+    labels: dict[str, float] = {}
+    for raw in spec.split(";"):
+        entry = raw.strip()
+        if not entry:
+            continue
+        name, sep, thr = entry.rpartition(":")
+        if not sep:
+            name, thr = entry, ""
+        name = name.strip()
+        if not name:
+            raise ValueError(f"empty label name in {entry!r}")
+        try:
+            value = float(thr) if thr.strip() else DEFAULT_THRESHOLD
+        except ValueError:
+            raise ValueError(f"bad threshold in {entry!r}") from None
+        if not 0.0 <= value <= 1.0:
+            raise ValueError(f"threshold out of [0,1] in {entry!r}")
+        labels[name] = value
+    if not labels:
+        raise ValueError("no labels configured")
+    return labels
+
+
+def _bool(v: str) -> bool:
+    return v.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def load(env: Mapping[str, str] | None = None) -> Config:
+    env = os.environ if env is None else env
+    defaults = Config()
+
+    def get(name: str, conv, default):
+        raw = env.get(f"RPMON_{name}")
+        if raw is None or raw.strip() == "":
+            return default
+        try:
+            return conv(raw)
+        except ValueError as e:
+            raise ValueError(f"RPMON_{name}: {e}") from None
+
+    cfg = Config(
+        source=get("SOURCE", str, defaults.source),
+        model_path=get("MODEL", Path, defaults.model_path),
+        min_dbfs=get("MIN_DBFS", float, defaults.min_dbfs),
+        loud_dbfs=get("LOUD_DBFS", float, defaults.loud_dbfs),
+        loud_seconds=get("LOUD_SECONDS", float, defaults.loud_seconds),
+        labels=get("LABELS", parse_labels, defaults.labels),
+        min_hits=get("MIN_HITS", int, defaults.min_hits),
+        quiet_seconds=get("QUIET_SECONDS", float, defaults.quiet_seconds),
+        hop_seconds=get("HOP_SECONDS", float, defaults.hop_seconds),
+        realtime=get("REALTIME", _bool, defaults.realtime),
+        threads=get("THREADS", int, defaults.threads),
+    )
+    if cfg.min_hits < 1:
+        raise ValueError("RPMON_MIN_HITS must be >= 1")
+    if not 0 < cfg.hop_seconds <= 0.975:
+        raise ValueError("RPMON_HOP_SECONDS must be in (0, 0.975]")
+    return cfg

@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rpmon"
+version = "0.1.0"
+description = "Puppy noise monitor: detects barks/whines in an audio stream with YAMNet"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "ai-edge-litert>=2.0",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+rpmon = "rpmon.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["rpmon"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
