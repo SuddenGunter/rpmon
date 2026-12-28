@@ -29,6 +29,29 @@ docker compose run --rm rpmon --debug
 
 All settings are documented in [.env.example](.env.example).
 
+## Notifications
+
+Alerts always go to the log. To get them on your phone too, point rpmon at an
+[Apprise API](https://github.com/caronc/apprise-api) server in `.env`:
+
+```sh
+RPMON_APPRISE_URL=https://apprise.example.com/notify
+RPMON_APPRISE_PASSWORD=...   # APPRISE_PASSWORD of the server; the user is "notify"
+RPMON_PUPPY_NAME=Rex         # optional
+```
+
+Then check that a message arrives:
+
+```sh
+docker compose run --rm rpmon --test-notification
+```
+
+The message says what was heard, e.g. "🐶 Rex is awake: Rex just barked and
+whined". The log has the exact labels and scores.
+
+Failed sends are retried for about 2 minutes while rpmon keeps listening.
+Analysing a recording never sends notifications.
+
 ## Audio sources
 
 | `RPMON_SOURCE` | What |
@@ -41,7 +64,7 @@ All settings are documented in [.env.example](.env.example).
 
 For a Reolink camera, use the `sub` stream: on the Lumus Pro its audio is the same
 16 kHz mono as on `main`. rpmon requests only the audio track. ONVIF isn't needed.
-Characters like `@` in the password must be percent-encoded (`@` is `%40`).
+Characters like `@` and `$` in the password must be percent-encoded (`%40`, `%24`).
 
 If a live source disconnects, or sends nothing for 10 s, rpmon reconnects.
 

@@ -44,10 +44,16 @@ def parse_source(spec: str, realtime: bool = False) -> Source:
         display = redact("".join(spec.split()))  # spaces would end the URL
         return Source((*rtsp, "-i", spec), live=True, display=display)
 
+    if scheme.lower() != "file" and _MISTYPED_URL.search(spec):
+        # Not repeating it: it may contain the camera password.
+        raise ValueError("audio source looks like a mistyped address, expected rtsp://...")
+
     args = ("-re", "-i", spec) if realtime else ("-i", spec)
     return Source(args, live=False, display=spec)
 
 
+# "rtsp:/..." or "...:password@..." without a proper "scheme://" in front.
+_MISTYPED_URL = re.compile(r"^[A-Za-z]{2,}:/|:.*@")
 _USERINFO = re.compile(r"(://).*@")
 _QUERY = re.compile(r"(://[^\s?&#]*)[?&#]\S*")
 

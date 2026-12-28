@@ -26,7 +26,8 @@ while :; do
         -rtsp_transport tcp -allowed_media_types audio -timeout 10000000 -i "$URL" \
         -c copy -f segment -segment_time "${SEGMENT_SECONDS:-3600}" \
         -reset_timestamps 1 -strftime 1 "$OUT/%Y-%m-%d_%H-%M-%S.mka" 2>&1 |
-        sed -u 's#://.*@#://***@#' >&2 || true
+        sed -u -e 's|://.*@|://***@|' \
+            -e 's|\(://[^[:space:]?&#]*\)[?&#][^[:space:]]*|\1?***|g' >&2 || true
     echo "$(date '+%F %T') recording stopped, retrying in 5s" >&2
     sleep 5
 done

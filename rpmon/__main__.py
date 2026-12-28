@@ -1,9 +1,10 @@
-"""Entry point: python -m rpmon [--debug] [--source SPEC]."""
+"""Entry point: python -m rpmon [--debug] [--source SPEC] [--test-notification]."""
 
 from __future__ import annotations
 
 import argparse
 import dataclasses
+import http.client
 import logging
 import signal
 import sys
@@ -14,16 +15,34 @@ from . import config as config_mod
 from .audio import stream_windows
 from .classifier import YamnetClassifier
 from .detector import Detector
-from .notify import ConsoleNotifier
+from .notify import AppriseNotifier, ConsoleNotifier, Notifier
 from .source import parse_source
 
 log = logging.getLogger("rpmon")
+
+
+def send_test_notification(cfg: config_mod.Config) -> int:
+    if not cfg.apprise_url:
+        log.error("RPMON_APPRISE_URL is not set")
+        return 2
+    try:
+        AppriseNotifier(cfg.apprise_url, cfg.apprise_password, cfg.puppy_name).send(
+            "rpmon test", "Notifications work."
+        )
+    except (OSError, http.client.HTTPException) as e:
+        log.error("test notification failed: %s", e)
+        return 1
+    log.info("test notification sent")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="rpmon", description=__doc__)
     ap.add_argument("--source", help="override RPMON_SOURCE")
     ap.add_argument("--debug", action="store_true", help="log top labels per window")
+    ap.add_argument(
+        "--test-notification", action="store_true", help="send a test message to Apprise and exit"
+    )
     args = ap.parse_args(argv)
 
     logging.basicConfig(
@@ -35,6 +54,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         cfg = config_mod.load()
+        if args.test_notification:
+            return send_test_notification(cfg)
         if args.source:
             cfg = dataclasses.replace(cfg, source=args.source)
         source = parse_source(cfg.source, realtime=cfg.realtime)
@@ -50,7 +71,11 @@ def main(argv: list[str] | None = None) -> int:
         window_seconds=cfg.window_seconds,
         cooldown_seconds=cfg.cooldown_seconds,
     )
-    notifier = ConsoleNotifier()
+    notifiers: list[Notifier] = [ConsoleNotifier()]
+    # Not for recordings: nobody should go check the puppy because of those.
+    if cfg.apprise_url and source.live:
+        notifiers.append(AppriseNotifier(cfg.apprise_url, cfg.apprise_password, cfg.puppy_name))
+        log.info("sending notifications to %s", cfg.apprise_url)
 
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -72,7 +97,8 @@ def main(argv: list[str] | None = None) -> int:
                     log.debug("%6.1f dBFS  %s", w.dbfs, top)
             alert = detector.update(t, w.dbfs, scores)
             if alert:
-                notifier.notify(alert)
+                for notifier in notifiers:
+                    notifier.notify(alert)
     except KeyboardInterrupt:
         pass
     except RuntimeError as e:

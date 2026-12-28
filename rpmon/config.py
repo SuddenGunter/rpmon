@@ -40,6 +40,11 @@ class Config:
     # For file sources: play at real-time speed (ffmpeg -re).
     realtime: bool = False
     threads: int | None = None
+    # Used in phone notifications.
+    puppy_name: str = "The puppy"
+    # Apprise API endpoint for phone notifications; empty means log only.
+    apprise_url: str = ""
+    apprise_password: str = field(default="", repr=False)
 
 
 def parse_labels(spec: str) -> dict[str, float]:
@@ -99,6 +104,9 @@ def load(env: Mapping[str, str] | None = None) -> Config:
         hop_seconds=get("HOP_SECONDS", float, defaults.hop_seconds),
         realtime=get("REALTIME", _bool, defaults.realtime),
         threads=get("THREADS", int, defaults.threads),
+        puppy_name=get("PUPPY_NAME", str.strip, defaults.puppy_name),
+        apprise_url=get("APPRISE_URL", str.strip, defaults.apprise_url),
+        apprise_password=get("APPRISE_PASSWORD", str.strip, defaults.apprise_password),
     )
     if cfg.min_hits < 1:
         raise ValueError("RPMON_MIN_HITS must be >= 1")
@@ -108,4 +116,10 @@ def load(env: Mapping[str, str] | None = None) -> Config:
         raise ValueError("RPMON_COOLDOWN_SECONDS must be >= 0")
     if not 0 < cfg.hop_seconds <= 0.975:
         raise ValueError("RPMON_HOP_SECONDS must be in (0, 0.975]")
+    if bool(cfg.apprise_url) != bool(cfg.apprise_password):
+        raise ValueError("set both RPMON_APPRISE_URL and RPMON_APPRISE_PASSWORD, or neither")
+    if cfg.apprise_url and (
+        not cfg.apprise_url.startswith(("https://", "http://")) or "@" in cfg.apprise_url
+    ):
+        raise ValueError("RPMON_APPRISE_URL must be http(s)://HOST/notify, without a login")
     return cfg
