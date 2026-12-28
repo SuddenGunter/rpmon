@@ -30,5 +30,7 @@ FROM base AS runtime
 RUN pip install . \
     && useradd --system --uid 10001 --home-dir /app rpmon
 USER rpmon
+# Prometheus /metrics
+EXPOSE 9999
 ENV RPMON_MODEL=/app/models/yamnet.tflite
 ENTRYPOINT ["rpmon"]

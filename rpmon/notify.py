@@ -11,6 +11,7 @@ import time
 import urllib.request
 from typing import Protocol
 
+from . import metrics
 from .detector import Alert
 
 log = logging.getLogger("rpmon.notify")
@@ -82,10 +83,12 @@ class AppriseNotifier:
         for delay in (*self._retry_delays, None):
             try:
                 self.send(title, body)
+                metrics.NOTIFICATIONS.labels("sent").inc()
                 log.info("notification sent")
                 return
             except (OSError, http.client.HTTPException) as e:
                 if delay is None:
+                    metrics.NOTIFICATIONS.labels("failed").inc()
                     log.error("notification failed, giving up: %s", e)
                     return
                 log.warning("notification failed, retrying in %gs: %s", delay, e)

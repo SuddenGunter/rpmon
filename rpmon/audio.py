@@ -13,7 +13,7 @@ from typing import IO, Iterator
 
 import numpy as np
 
-from . import SAMPLE_RATE, WINDOW_SAMPLES
+from . import SAMPLE_RATE, WINDOW_SAMPLES, metrics
 from .source import Source, redact
 
 log = logging.getLogger(__name__)
@@ -155,6 +155,7 @@ def stream_windows(
             for chunk in read_chunks(proc.stdout.fileno(), stop, stall_seconds):
                 if not got_data:
                     log.info("receiving audio")
+                    metrics.SOURCE_UP.set(1)
                     got_data = True
                     backoff = first_backoff
                 chunk = pending + chunk
@@ -171,6 +172,7 @@ def stream_windows(
             stalled = True
             log.warning("audio source stalled: %s", e)
         finally:
+            metrics.SOURCE_UP.set(0)
             if proc.poll() is None:
                 proc.terminate()
                 try:
@@ -190,6 +192,7 @@ def stream_windows(
                 raise RuntimeError(f"ffmpeg failed (exit {proc.returncode})")
             return
 
+        metrics.SOURCE_RECONNECTS.inc()
         log.warning(
             "audio source ended (ffmpeg exit %s), reconnecting in %.0fs",
             proc.returncode,

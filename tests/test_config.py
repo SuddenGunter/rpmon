@@ -14,6 +14,7 @@ def test_defaults():
     assert cfg.cooldown_seconds == 300
     assert cfg.model_path == Path("models/yamnet.tflite")
     assert cfg.threads is None
+    assert cfg.metrics_port == 9999
 
 
 def test_env_overrides():
@@ -49,7 +50,13 @@ def test_bad_number_names_variable():
 
 
 @pytest.mark.parametrize(
-    "name, value", [("MIN_HITS", "0"), ("WINDOW_SECONDS", "0"), ("COOLDOWN_SECONDS", "-1")]
+    "name, value",
+    [
+        ("MIN_HITS", "0"),
+        ("WINDOW_SECONDS", "0"),
+        ("COOLDOWN_SECONDS", "-1"),
+        ("METRICS_PORT", "70000"),
+    ],
 )
 def test_out_of_range_values_rejected(name, value):
     with pytest.raises(ValueError, match=name):

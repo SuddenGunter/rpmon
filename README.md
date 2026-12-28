@@ -52,6 +52,35 @@ whined". The log has the exact labels and scores.
 Failed sends are retried for about 2 minutes while rpmon keeps listening.
 Analysing a recording never sends notifications.
 
+## Metrics
+
+While listening to a live source, rpmon serves Prometheus metrics at
+`http://HOST:9999/metrics`. There is no login, so anyone on the network can read
+them. `RPMON_METRICS_PORT` changes the port; `0` turns it off.
+
+| Metric | What |
+| --- | --- |
+| `rpmon_detections_total{label}` | windows (one every 0.5 s) with that sound, e.g. `Bark` |
+| `rpmon_alerts_total` | alerts raised, at most one per cooldown |
+| `rpmon_notifications_total{result}` | phone notifications `sent` or `failed` |
+| `rpmon_source_up` | 1 while audio is arriving |
+| `rpmon_source_reconnects_total` | times the audio source was lost |
+| `rpmon_level_dbfs` | histogram of loudness |
+| `rpmon_classify_seconds` | time YAMNet takes per window |
+
+Plus the standard `process_*` and `python_*` ones, which don't include ffmpeg.
+
+Queries to start a dashboard with:
+
+```promql
+sum by (label) (increase(rpmon_detections_total[5m]))        # what she's doing
+sum(increase(rpmon_detections_total[10m])) > bool 0          # 1 noisy, 0 quiet
+increase(rpmon_alerts_total[1d])                             # wake-ups per day, roughly
+min_over_time(rpmon_source_up[5m]) == 0                      # rpmon lost the audio for a while
+```
+
+"Quiet" isn't always asleep: she may be awake and silent, or not in the room.
+
 ## Audio sources
 
 | `RPMON_SOURCE` | What |

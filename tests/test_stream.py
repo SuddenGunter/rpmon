@@ -7,6 +7,7 @@ import threading
 import time
 
 import pytest
+from prometheus_client import REGISTRY
 
 from rpmon import audio
 from rpmon.audio import read_chunks, stream_windows
@@ -52,8 +53,12 @@ def test_live_source_reconnects_after_exit(fake_ffmpeg):
     stream = stream_windows(LIVE, max_backoff=0.05)
     # Each fake process yields exactly one window, so a second one proves
     # that ffmpeg was restarted.
+    lost = REGISTRY.get_sample_value("rpmon_source_reconnects_total")
     assert [next(stream).offset, next(stream).offset] == [0.0, 0.0]
+    assert REGISTRY.get_sample_value("rpmon_source_reconnects_total") == lost + 1
+    assert REGISTRY.get_sample_value("rpmon_source_up") == 1
     stream.close()
+    assert REGISTRY.get_sample_value("rpmon_source_up") == 0
 
 
 def test_live_source_reconnects_after_stall(fake_ffmpeg):
