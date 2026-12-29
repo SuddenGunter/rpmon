@@ -3,17 +3,35 @@ import json
 import logging
 import threading
 import time
+from email.parser import BytesParser
+from email.policy import HTTP
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from prometheus_client import REGISTRY
 
-from rpmon.__main__ import main
+import rpmon.__main__ as cli
+import rpmon.notify
 from rpmon.config import DEFAULT_LABELS
 from rpmon.detector import Alert
 from rpmon.notify import VERBS, AppriseNotifier, ConsoleNotifier, describe, format_alert
 
 ALERT = Alert(-12.0, {"Bark": 0.83, "Whimper (dog)": 0.61})
+PCM = bytes(32000)  # a second of silence
+
+
+def parse_form(content_type, data):
+    """multipart/form-data as {field: value}, files as (name, type, content)."""
+    head = f"Content-Type: {content_type}\r\n\r\n".encode()
+    form = {}
+    for part in BytesParser(policy=HTTP).parsebytes(head + data).iter_parts():
+        content = part.get_payload(decode=True)
+        filename = part.get_filename()
+        name = part.get_param("name", header="content-disposition")
+        form[name] = (
+            (filename, part.get_content_type(), content) if filename else content.decode()
+        )
+    return form
 
 
 @pytest.fixture
@@ -22,7 +40,12 @@ def server():
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            data = self.rfile.read(int(self.headers["Content-Length"]))
+            content_type = self.headers["Content-Type"]
+            if content_type == "application/json":
+                body = json.loads(data)
+            else:
+                body = parse_form(content_type, data)
             srv.requests.append((self.path, self.headers["Authorization"], body))
             self.send_response(srv.statuses.pop(0) if srv.statuses else 200)
             self.end_headers()
@@ -117,16 +140,74 @@ def test_notify_does_not_wait_for_delivery():
     assert time.monotonic() - started < 1
 
 
+def test_apprise_sends_the_audio_with_the_alert(server, caplog):
+    caplog.set_level(logging.INFO)
+    AppriseNotifier(server.url, "s3cret", "Rex").notify(ALERT, PCM)
+    wait_for_log(caplog, "notification sent with audio")
+    [(_, _, form)] = server.requests
+    filename, content_type, clip = form.pop("attach")
+    assert form == {"title": "🐶 Rex is awake", "body": "Rex just barked and whined"}
+    assert (filename, content_type) == ("alert.ogg", "audio/ogg")
+    assert clip.startswith(b"OggS")
+
+
+def test_apprise_drops_rejected_audio_and_still_sends_the_text(server, caplog):
+    caplog.set_level(logging.INFO)
+    server.statuses = [424]
+    AppriseNotifier(server.url, "s3cret", "Rex", retry_delays=(0, 0)).notify(ALERT, PCM)
+    wait_for_log(caplog, "notification sent")
+    first, second = [body for _, _, body in server.requests]
+    assert "attach" in first
+    assert second == {"title": "🐶 Rex is awake", "body": "Rex just barked and whined"}
+    assert "retrying without audio" in caplog.text
+    assert "notification sent with audio" not in caplog.text
+
+
+def test_apprise_sends_the_text_if_the_audio_cannot_be_encoded(server, monkeypatch, caplog):
+    def fail(pcm):
+        raise OSError("ffmpeg: Unknown encoder 'libopus'")
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(rpmon.notify, "encode_opus", fail)
+    AppriseNotifier(server.url, "s3cret", "Rex").notify(ALERT, PCM)
+    wait_for_log(caplog, "notification sent")
+    [(_, _, body)] = server.requests
+    assert body == {"title": "🐶 Rex is awake", "body": "Rex just barked and whined"}
+    assert "Unknown encoder" in caplog.text
+
+
 @pytest.mark.parametrize("status, exit_code", [(200, 0), (401, 1)])
 def test_test_notification_flag(server, monkeypatch, status, exit_code):
     monkeypatch.setenv("RPMON_APPRISE_URL", server.url)
     monkeypatch.setenv("RPMON_APPRISE_PASSWORD", "s3cret")
     server.statuses = [status]
-    assert main(["--test-notification"]) == exit_code
-    assert len(server.requests) == 1
+    assert cli.main(["--test-notification"]) == exit_code
+    [(_, _, form)] = server.requests  # a rejected clip isn't retried as text
+    assert form["attach"][2].startswith(b"OggS")
+
+
+def test_test_notification_without_audio(server, monkeypatch):
+    monkeypatch.setenv("RPMON_APPRISE_URL", server.url)
+    monkeypatch.setenv("RPMON_APPRISE_PASSWORD", "s3cret")
+    monkeypatch.setenv("RPMON_CLIP_SECONDS", "0")
+    assert cli.main(["--test-notification"]) == 0
+    [(_, _, body)] = server.requests
+    assert body == {"title": "rpmon test", "body": "Notifications work."}
+
+
+def test_test_notification_reports_audio_that_cannot_be_encoded(server, monkeypatch, caplog):
+    def fail(pcm):
+        raise OSError("ffmpeg: Unknown encoder 'libopus'")
+
+    monkeypatch.setenv("RPMON_APPRISE_URL", server.url)
+    monkeypatch.setenv("RPMON_APPRISE_PASSWORD", "s3cret")
+    monkeypatch.setattr(cli, "encode_opus", fail)
+    assert cli.main(["--test-notification"]) == 1
+    assert server.requests == []
+    assert "Unknown encoder" in caplog.text
 
 
 def test_test_notification_needs_a_url(monkeypatch):
     monkeypatch.delenv("RPMON_APPRISE_URL", raising=False)
     monkeypatch.delenv("RPMON_APPRISE_PASSWORD", raising=False)
-    assert main(["--test-notification"]) == 2
+    assert cli.main(["--test-notification"]) == 2

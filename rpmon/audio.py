@@ -68,6 +68,42 @@ class Windower:
         return out
 
 
+class RecentAudio:
+    """The last `seconds` of the stream, as ffmpeg delivers it (s16le mono)."""
+
+    def __init__(self, seconds: float):
+        self._size = 2 * int(seconds * SAMPLE_RATE)  # 2 bytes per sample
+        self._pcm = bytearray()
+
+    def add(self, pcm: bytes) -> None:
+        self._pcm += pcm
+        del self._pcm[: max(0, len(self._pcm) - self._size)]
+
+    def clear(self) -> None:
+        self._pcm.clear()
+
+    def pcm(self) -> bytes:
+        return bytes(self._pcm)
+
+
+def encode_opus(pcm: bytes) -> bytes:
+    """Compress s16le mono to Ogg/Opus, which Telegram plays as a voice message.
+
+    The audio only goes through pipes, never to disk. Raises OSError.
+    """
+    cmd = [
+        *("ffmpeg", "-hide_banner", "-loglevel", "error"),
+        *("-f", "s16le", "-ar", str(SAMPLE_RATE), "-ac", "1", "-i", "pipe:0"),
+        *("-c:a", "libopus", "-b:a", "32k", "-f", "ogg", "pipe:1"),
+    ]
+    try:
+        return subprocess.run(cmd, input=pcm, capture_output=True, check=True, timeout=10).stdout
+    except subprocess.CalledProcessError as e:
+        raise OSError(f"ffmpeg: {e.stderr.decode('utf-8', 'replace').strip()}") from None
+    except subprocess.TimeoutExpired:
+        raise OSError("ffmpeg timed out") from None
+
+
 def ffmpeg_command(source: Source) -> list[str]:
     return [
         "ffmpeg",
@@ -126,14 +162,18 @@ def stream_windows(
     stop: threading.Event | None = None,
     max_backoff: float = 30.0,
     stall_seconds: float = 10.0,
+    recent: RecentAudio | None = None,
 ) -> Iterator[Window]:
     """Yield windows forever (live sources) or until the file ends.
 
     A live source whose ffmpeg exits (camera reboot) or stops delivering
     audio for stall_seconds (WiFi drop) is restarted with exponential backoff.
     A file that can't be read to the end raises RuntimeError.
+
+    recent, if given, holds the latest audio of the current connection.
     """
     stop = stop or threading.Event()
+    recent = recent or RecentAudio(0)
     hop = int(round(hop_seconds * SAMPLE_RATE))
     first_backoff = min(1.0, max_backoff)
     backoff = first_backoff
@@ -149,6 +189,7 @@ def stream_windows(
         errors.start()
         stalled = False
         windower = Windower(hop=hop)
+        recent.clear()  # don't splice audio from before an outage
         got_data = False
         pending = b""
         try:
@@ -161,6 +202,7 @@ def stream_windows(
                 chunk = pending + chunk
                 cut = len(chunk) - (len(chunk) % 2)
                 chunk, pending = chunk[:cut], chunk[cut:]
+                recent.add(chunk)
                 yield from windower.feed(pcm16_to_float(chunk))
             if not stop.is_set():
                 # EOF: ffmpeg is exiting on its own, so keep its exit code.

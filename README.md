@@ -49,7 +49,15 @@ docker compose run --rm rpmon --test-notification
 The message says what was heard, e.g. "🐶 Rex is awake: Rex just barked and
 whined". The log has the exact labels and scores.
 
-Failed sends are retried for about 2 minutes while rpmon keeps listening.
+It comes with the last 5 s of audio before the alert, which Telegram plays as a
+voice message. `RPMON_CLIP_SECONDS` changes the length, and `0` sends text only.
+
+**Privacy:** the audio is whatever the mic heard, people talking included. It
+leaves your network and stays in the chat history. rpmon keeps it in memory
+only; Apprise holds the file while it sends it.
+
+Failed sends are retried for about 2 minutes while rpmon keeps listening. Only
+the first try carries the audio, so that a rejected file can't block the text.
 Analysing a recording never sends notifications.
 
 ## Metrics

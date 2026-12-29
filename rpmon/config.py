@@ -47,6 +47,8 @@ class Config:
     # Apprise API endpoint for phone notifications; empty means log only.
     apprise_url: str = ""
     apprise_password: str = field(default="", repr=False)
+    # Seconds of audio sent along with a phone notification; 0 sends text only.
+    clip_seconds: float = 5.0
 
 
 def parse_labels(spec: str) -> dict[str, float]:
@@ -110,6 +112,7 @@ def load(env: Mapping[str, str] | None = None) -> Config:
         puppy_name=get("PUPPY_NAME", str.strip, defaults.puppy_name),
         apprise_url=get("APPRISE_URL", str.strip, defaults.apprise_url),
         apprise_password=get("APPRISE_PASSWORD", str.strip, defaults.apprise_password),
+        clip_seconds=get("CLIP_SECONDS", float, defaults.clip_seconds),
     )
     if cfg.min_hits < 1:
         raise ValueError("RPMON_MIN_HITS must be >= 1")
@@ -121,6 +124,8 @@ def load(env: Mapping[str, str] | None = None) -> Config:
         raise ValueError("RPMON_HOP_SECONDS must be in (0, 0.975]")
     if not 0 <= cfg.metrics_port <= 65535:
         raise ValueError("RPMON_METRICS_PORT must be in [0, 65535]")
+    if not 0 <= cfg.clip_seconds <= 60:
+        raise ValueError("RPMON_CLIP_SECONDS must be in [0, 60]")
     if bool(cfg.apprise_url) != bool(cfg.apprise_password):
         raise ValueError("set both RPMON_APPRISE_URL and RPMON_APPRISE_PASSWORD, or neither")
     if cfg.apprise_url and (
