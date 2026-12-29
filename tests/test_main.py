@@ -7,8 +7,11 @@ import pytest
 from prometheus_client import REGISTRY
 
 import rpmon.__main__ as cli
+from rpmon import SAMPLE_RATE
 from rpmon.audio import Window
-from rpmon.notify import AppriseNotifier
+from rpmon.notify import AppriseNotifier, ConsoleNotifier
+
+SECOND = 2 * SAMPLE_RATE  # bytes of audio
 
 
 class BarkingClassifier:
@@ -30,7 +33,12 @@ def six_barks(monkeypatch):
     monkeypatch.setenv("RPMON_LABELS", "Bark:0.5;Howl:0.95")
     monkeypatch.setenv("RPMON_METRICS_PORT", "0")
     monkeypatch.setattr(cli, "YamnetClassifier", BarkingClassifier)
-    monkeypatch.setattr(cli, "stream_windows", lambda *args: iter(windows))
+
+    def stream(*args, recent):
+        recent.add(bytes(10 * SECOND))
+        return iter(windows)
+
+    monkeypatch.setattr(cli, "stream_windows", stream)
 
 
 @pytest.mark.parametrize("source, sent", [("rtsp://cam/x", 1), ("recording.wav", 0)])
@@ -39,11 +47,36 @@ def test_only_live_sources_notify_the_phone(six_barks, monkeypatch, caplog, sour
     alerts = []
     monkeypatch.setenv("RPMON_APPRISE_URL", "http://localhost/notify")
     monkeypatch.setenv("RPMON_APPRISE_PASSWORD", "s3cret")
-    monkeypatch.setattr(AppriseNotifier, "notify", lambda self, alert: alerts.append(alert))
+    monkeypatch.setattr(AppriseNotifier, "notify", lambda self, alert, pcm: alerts.append(alert))
 
     assert cli.main(["--source", source]) == 0
     assert len(alerts) == sent
     assert caplog.text.count("ALERT") == 1  # the log gets it either way
+
+
+@pytest.mark.parametrize("setting, seconds", [("", 5), ("2", 2), ("0", 0)])
+def test_alerts_carry_the_latest_audio(six_barks, monkeypatch, setting, seconds):
+    sizes = []
+    monkeypatch.setenv("RPMON_APPRISE_URL", "http://localhost/notify")
+    monkeypatch.setenv("RPMON_APPRISE_PASSWORD", "s3cret")
+    monkeypatch.setenv("RPMON_CLIP_SECONDS", setting)
+    monkeypatch.setattr(AppriseNotifier, "notify", lambda self, alert, pcm: sizes.append(len(pcm)))
+
+    assert cli.main(["--source", "rtsp://cam/x"]) == 0
+    assert sizes == [seconds * SECOND]
+
+
+@pytest.mark.parametrize(
+    "url, source", [("", "rtsp://cam/x"), ("http://localhost/notify", "recording.wav")]
+)
+def test_no_audio_is_kept_unless_it_will_be_sent(six_barks, monkeypatch, url, source):
+    heard = []
+    monkeypatch.setenv("RPMON_APPRISE_URL", url)
+    monkeypatch.setenv("RPMON_APPRISE_PASSWORD", "s3cret" if url else "")
+    monkeypatch.setattr(ConsoleNotifier, "notify", lambda self, alert, pcm: heard.append(pcm))
+
+    assert cli.main(["--source", source]) == 0
+    assert heard == [b""]
 
 
 def free_port():

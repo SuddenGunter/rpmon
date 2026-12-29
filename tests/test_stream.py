@@ -5,12 +5,13 @@ import subprocess
 import sys
 import threading
 import time
+from array import array
 
 import pytest
 from prometheus_client import REGISTRY
 
 from rpmon import audio
-from rpmon.audio import read_chunks, stream_windows
+from rpmon.audio import RecentAudio, read_chunks, stream_windows
 from rpmon.source import Source, parse_source
 
 ONE_WINDOW = "import sys; sys.stdout.buffer.write(bytes(31200)); sys.stdout.flush()"
@@ -115,3 +116,24 @@ def test_ffmpeg_errors_are_logged_without_credentials(fake_ffmpeg, caplog):
     assert "ffmpeg: cannot open" in caplog.text
     assert "refused" in caplog.text
     assert "admin" not in caplog.text and "pa ss" not in caplog.text
+
+
+def test_recent_audio_is_the_end_of_the_stream(fake_ffmpeg):
+    # Samples that count up, so that repeats or gaps would show.
+    fake_ffmpeg(
+        "import array, sys; sys.stdout.buffer.write(array.array('h', range(20000)).tobytes())"
+    )
+    recent = RecentAudio(1.0)
+    assert len(list(stream_windows(FILE, recent=recent))) == 1
+    assert recent.pcm() == array("h", range(4000, 20000)).tobytes()
+
+
+def test_recent_audio_does_not_span_a_reconnect(fake_ffmpeg):
+    fake_ffmpeg(ONE_WINDOW)
+    recent = RecentAudio(5.0)
+    stream = stream_windows(LIVE, max_backoff=0.05, recent=recent)
+    next(stream)
+    assert len(recent.pcm()) == 31200
+    next(stream)  # from a restarted ffmpeg
+    assert len(recent.pcm()) == 31200
+    stream.close()

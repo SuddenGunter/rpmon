@@ -15,6 +15,7 @@ def test_defaults():
     assert cfg.model_path == Path("models/yamnet.tflite")
     assert cfg.threads is None
     assert cfg.metrics_port == 9999
+    assert cfg.clip_seconds == 5
 
 
 def test_env_overrides():
@@ -56,11 +57,19 @@ def test_bad_number_names_variable():
         ("WINDOW_SECONDS", "0"),
         ("COOLDOWN_SECONDS", "-1"),
         ("METRICS_PORT", "70000"),
+        ("CLIP_SECONDS", "-1"),
+        ("CLIP_SECONDS", "61"),
+        ("CLIP_SECONDS", "nan"),
     ],
 )
 def test_out_of_range_values_rejected(name, value):
     with pytest.raises(ValueError, match=name):
         load({f"RPMON_{name}": value})
+
+
+@pytest.mark.parametrize("value", ["0", "2.5"])
+def test_clip_seconds(value):
+    assert load({"RPMON_CLIP_SECONDS": value}).clip_seconds == float(value)
 
 
 def test_puppy_name():

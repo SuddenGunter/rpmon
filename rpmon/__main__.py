@@ -11,9 +11,11 @@ import sys
 import threading
 import time
 
+import numpy as np
+
+from . import SAMPLE_RATE, metrics
 from . import config as config_mod
-from . import metrics
-from .audio import stream_windows
+from .audio import RecentAudio, encode_opus, stream_windows
 from .classifier import YamnetClassifier
 from .detector import Detector
 from .notify import AppriseNotifier, ConsoleNotifier, Notifier
@@ -22,18 +24,25 @@ from .source import parse_source
 log = logging.getLogger("rpmon")
 
 
+def tone() -> bytes:
+    """A second of 440 Hz (s16le mono), to stand in for an alert's audio."""
+    t = np.arange(SAMPLE_RATE) / SAMPLE_RATE
+    return (3000 * np.sin(2 * np.pi * 440 * t)).astype("<i2").tobytes()
+
+
 def send_test_notification(cfg: config_mod.Config) -> int:
     if not cfg.apprise_url:
         log.error("RPMON_APPRISE_URL is not set")
         return 2
+    notifier = AppriseNotifier(cfg.apprise_url, cfg.apprise_password, cfg.puppy_name)
     try:
-        AppriseNotifier(cfg.apprise_url, cfg.apprise_password, cfg.puppy_name).send(
-            "rpmon test", "Notifications work."
-        )
+        # No falling back to text here: this is to find out whether audio works.
+        clip = encode_opus(tone()) if cfg.clip_seconds else b""
+        notifier.send("rpmon test", "Notifications work.", clip)
     except (OSError, http.client.HTTPException) as e:
         log.error("test notification failed: %s", e)
         return 1
-    log.info("test notification sent")
+    log.info("test notification sent%s", " with audio" if clip else "")
     return 0
 
 
@@ -73,10 +82,14 @@ def main(argv: list[str] | None = None) -> int:
         cooldown_seconds=cfg.cooldown_seconds,
     )
     notifiers: list[Notifier] = [ConsoleNotifier()]
+    clip_seconds = 0.0  # audio is only kept if it's going to be sent
     # Not for recordings: nobody should go check the puppy because of those.
     if cfg.apprise_url and source.live:
         notifiers.append(AppriseNotifier(cfg.apprise_url, cfg.apprise_password, cfg.puppy_name))
-        log.info("sending notifications to %s", cfg.apprise_url)
+        clip_seconds = cfg.clip_seconds
+        audio = f", with the last {clip_seconds:g} s of audio" if clip_seconds else ""
+        log.info("sending notifications to %s%s", cfg.apprise_url, audio)
+    recent = RecentAudio(clip_seconds)
 
     for name in cfg.labels:
         metrics.DETECTIONS.labels(name)  # start at 0
@@ -88,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
 
     log.info("listening for: %s", ", ".join(f"{k}>={v}" for k, v in cfg.labels.items()))
     try:
-        for w in stream_windows(source, cfg.hop_seconds, stop):
+        for w in stream_windows(source, cfg.hop_seconds, stop, recent=recent):
             # Live: wall-clock seconds, so time spent reconnecting counts.
             # File: position in the file, so results don't depend on speed.
             t = time.monotonic() if source.live else w.offset
@@ -109,8 +122,9 @@ def main(argv: list[str] | None = None) -> int:
             alert = detector.update(t, w.dbfs, scores)
             if alert:
                 metrics.ALERTS.inc()
+                pcm = recent.pcm()
                 for notifier in notifiers:
-                    notifier.notify(alert)
+                    notifier.notify(alert, pcm)
     except KeyboardInterrupt:
         pass
     except RuntimeError as e:
