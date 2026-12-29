@@ -154,11 +154,9 @@ git tag v0.1.0 && git push origin v0.1.0   # ghcr.io/suddengunter/rpmon:v0.1.0 a
 
 ## Raspberry Pi 4
 
-Needs a 64-bit OS. The image is private like the repo, so log in once with a
-GitHub token that has the `read:packages` scope:
+Needs a 64-bit OS.
 
 ```sh
-docker login ghcr.io -u YOUR_GITHUB_USER
 docker run -d --name rpmon --restart unless-stopped --network host --env-file .env \
   ghcr.io/suddengunter/rpmon:latest
 ```
